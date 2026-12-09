@@ -49,7 +49,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$tools/smali" | Out-Null
 
           Write-Host "下载 android.jar (platform 33)..."
-          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/platform-33_r03.zip" -OutFile platform.zip
+          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/platform-33_r02.zip" -OutFile platform.zip
           Expand-Archive platform.zip -DestinationPath platform -Force
           $ajar = Get-ChildItem platform -Recurse -Filter android.jar | Select-Object -First 1
           if (-not $ajar) { throw "android.jar not found in platform zip" }
