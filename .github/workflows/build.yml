@@ -56,14 +56,18 @@ jobs:
           Copy-Item $ajar.FullName "$tools/android.jar" -Force
           Write-Host "android.jar OK"
 
-          Write-Host "下载 r8.jar..."
-          Invoke-WebRequest -Uri "https://repo1.maven.org/maven2/com/android/tools/r8/3.3.28/r8-3.3.28.jar" -OutFile "$tools/r8.jar"
+          Write-Host "下载 r8.jar (build-tools r33)..."
+          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/build-tools_r33-windows.zip" -OutFile bt.zip
+          Expand-Archive bt.zip -DestinationPath bt -Force
+          $r8 = Get-ChildItem bt -Recurse -Filter r8.jar | Select-Object -First 1
+          if (-not $r8) { throw "r8.jar not found in build-tools zip" }
+          Copy-Item $r8.FullName "$tools/r8.jar" -Force
 
           $jars = @(
-            @("smali-2.5.2.jar",        "com/android/tools/smali/smali/2.5.2/smali-2.5.2.jar"),
-            @("baksmali-2.5.2.jar",     "com/android/tools/smali/baksmali/2.5.2/baksmali-2.5.2.jar"),
-            @("dexlib2-2.5.2.jar",      "com/android/tools/smali/dexlib2/2.5.2/dexlib2-2.5.2.jar"),
-            @("util-2.5.2.jar",         "com/android/tools/smali/util/2.5.2/util-2.5.2.jar"),
+            @("smali-2.5.2.jar",        "org/smali/smali/2.5.2/smali-2.5.2.jar"),
+            @("baksmali-2.5.2.jar",     "org/smali/baksmali/2.5.2/baksmali-2.5.2.jar"),
+            @("dexlib2-2.5.2.jar",      "org/smali/dexlib2/2.5.2/dexlib2-2.5.2.jar"),
+            @("util-2.5.2.jar",         "org/smali/util/2.5.2/util-2.5.2.jar"),
             @("guava-25.1-android.jar", "com/google/guava/guava/25.1-android/guava-25.1-android.jar"),
             @("jcommander-1.72.jar",    "com/beust/jcommander/1.72/jcommander-1.72.jar"),
             @("commons-cli-1.4.jar",    "commons-cli/commons-cli/1.4/commons-cli-1.4.jar"),
