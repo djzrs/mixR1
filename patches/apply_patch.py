@@ -124,17 +124,9 @@ s = replace_once(s,
 
 write(p, s)
 
-# ---------------------------------------------------------------- 4. 唤醒词改回小讯小讯
-# 上游 v1.3.71 把原厂声学模型认得的「小讯小讯」硬编码成了「小智小智」，
-# 3448 原厂 USC 模型对后者置信度不足 → 只有 partial、无 BUS WAKEUP。
-# getDefaultWakeupWord / getMainWakeupWord 两处 const-string 都要改。
-p = UP_PATH
-s = read(p)
-s = replace_exact(s,
-    'const-string v0, "\\u5c0f\\u667a\\u5c0f\\u667a"',
-    'const-string v0, "\\u5c0f\\u8baf\\u5c0f\\u8baf"',
-    2,
-    "唤醒词 小智小智 -> 小讯小讯")
-write(p, s)
+# ---------------------------------------------------------------- 4. 唤醒词保持原样
+# 实测 3448 原厂 USC 能可靠识别「小智小智」（日志有 BUS WAKEUP），
+# 之前的「改回小讯小讯」判断已被推翻，这里不再改 smali。
+# 保留 UP_PATH 的前置检查只是为了让补丁对上游目录结构敏感。
 
 print("PATCH OK")
