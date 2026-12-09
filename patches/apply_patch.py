@@ -79,7 +79,7 @@ s = replace_once(s,
             String op = name.substring(ALARM_PREFIX.length());
             ret = WorkdayProxy.ENABLED
                     ? WorkdayProxy.alarm(op, args)
-                    : Alarm.mcp(op, args);
+                    : Alarm.mcp(name.substring(ALARM_PREFIX.length()), args);
             isError = ret.startsWith("ERR");""",
     "alarm 分发改道")
 
