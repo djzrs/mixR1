@@ -91,6 +91,8 @@ jobs:
 
       - name: 构建
         shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
         run: |
           cd src/04-build-scripts/device
           bash build_rel_V207.sh
