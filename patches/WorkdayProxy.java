@@ -49,7 +49,8 @@ public final class WorkdayProxy {
     /** 支持的播放工具白名单（其余工具在 tools/list 里直接不出现） */
     private static final Set<String> PLAYER_OPS = new HashSet<>(Arrays.asList(
             "play", "resume", "pause", "stop", "next", "prev", "volume",
-            "playing", "list", "play_song", "play_online", "play_index", "play_radio"));
+            "playing", "list", "play_song", "play_online", "play_index", "play_radio",
+            "random", "random_online"));
 
     /** 支持的闹钟工具白名单 */
     private static final Set<String> ALARM_OPS = new HashSet<>(Arrays.asList(
@@ -71,7 +72,15 @@ public final class WorkdayProxy {
         return ALARM_OPS.contains(op);
     }
 
-    /** 在 tools/list 发出前剔除不支持的工具；仅在混合模式下生效。 */
+    /**
+     * 在 tools/list 发出前剔除不支持的工具，并把留下来的工具描述改成
+     * 工作咩真实支持的语义。
+     *
+     * 上游描述是按它自己的「本地曲库 + 自动在线搜索」写的（play_song 要 title、
+     * play_index 要序号、random 是入口）。工作咩只有「按数字 ID 播放」和
+     * 「按歌单 ID 播放」，没有按歌名搜索的 HTTP 接口。描述不改的话模型会
+     * 稳定地传 title / index，然后被我们判成「缺少歌曲 id」。
+     */
     public static void filterTools(JSONArray tools) {
         if (!ENABLED || tools == null) {
             return;
@@ -84,9 +93,12 @@ public final class WorkdayProxy {
                 }
                 String name = t.optString("name", "");
                 if (name.startsWith("self.r1player.")) {
-                    if (!isSupportedPlayerOp(name.substring("self.r1player.".length()))) {
+                    String op = name.substring("self.r1player.".length());
+                    if (!isSupportedPlayerOp(op)) {
                         tools.remove(i);
+                        continue;
                     }
+                    rewriteDescription(t, op);
                 } else if (name.startsWith("self.r1alarm.")) {
                     if (!isSupportedAlarmOp(name.substring("self.r1alarm.".length()))) {
                         tools.remove(i);
@@ -96,6 +108,73 @@ public final class WorkdayProxy {
         } catch (Throwable t) {
             Log.w(TAG, "workday filterTools: " + t);
         }
+    }
+
+    /** 把上游工具说明改成工作咩（只有数字 ID / 歌单 ID）能兑现的说法。 */
+    private static void rewriteDescription(JSONObject t, String op) {
+        String desc;
+        if ("random".equals(op) || "random_online".equals(op)) {
+            desc = "开始播放音乐。用户说「播放音乐」「放歌」「随便放」「来点音乐」"
+                    + "「随机放」等、没有指定具体歌名时一律用它，从默认歌单开始放，"
+                    + "不需要任何参数。这是让音箱出声的首选入口，不要用 play_song。"
+                    + "它会一直播下去，不用一首首点。";
+        } else if ("play_song".equals(op)) {
+            desc = "播放指定的一首歌。工作咩只认数字歌曲 ID，必须传 id（例如 1973314938），"
+                    + "不要把歌名原样传进来。用户说了一个歌名但你不知道它的数字 ID 时，"
+                    + "改用 random 播放默认歌单，不要反复回复「缺少歌曲 ID」。"
+                    + "用户只是说「播放音乐」而没点歌时，也改用 random。";
+        } else if ("play_index".equals(op)) {
+            desc = "播放指定 ID 的歌曲。工作咩没有曲库序号，请传 id（数字歌曲 ID），"
+                    + "不要传从 1 开始的序号。不知道 ID 时用 random。";
+        } else if ("play".equals(op)) {
+            desc = "继续播放（接暂停处）。这不会选歌；用户要开始听音乐请用 random。";
+        } else if ("list".equals(op) || "playing".equals(op)) {
+            desc = "查看当前播放状态（歌名、是否暂停）。工作咩没有可查询的本地曲库清单，"
+                    + "不要用它来数歌手或列歌。";
+        } else if ("play_radio".equals(op)) {
+            desc = "播放网络电台，需要传 url（音频直链）。";
+        } else if ("volume".equals(op)) {
+            desc = "设置音量 0~100，传 v（整数）。";
+        } else {
+            return;
+        }
+        t.put("description", desc);
+        // 参数名也对齐：模型看到 schema 要 title / index 就还会继续传错的字段
+        try {
+            JSONObject schema = t.optJSONObject("inputSchema");
+            if (schema != null) {
+                JSONObject props = schema.optJSONObject("properties");
+                if (props != null) {
+                    if ("play_song".equals(op) || "play_index".equals(op)) {
+                        props.remove("title");
+                        props.remove("songTitle");
+                        props.remove("index");
+                        props.put("id", propDef("数字歌曲 ID"));
+                    } else if ("random".equals(op) || "random_online".equals(op)
+                            || "list".equals(op) || "playing".equals(op) || "play".equals(op)) {
+                        props = new JSONObject();
+                        schema.put("properties", props);
+                    } else if ("play_radio".equals(op)) {
+                        props.remove("name");
+                        props.put("url", propDef("电台音频直链"));
+                    } else if ("volume".equals(op)) {
+                        props.remove("level");
+                        props.put("v", propDef("0~100"));
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static JSONObject propDef(String desc) {
+        JSONObject p = new JSONObject();
+        try {
+            p.put("type", "string");
+            p.put("description", desc);
+        } catch (Throwable ignored) {
+        }
+        return p;
     }
 
     // ------------------------------------------------------------ TTS 让路 / 恢复
@@ -181,6 +260,25 @@ public final class WorkdayProxy {
         return httpGet("/echo?msg=" + enc(command)) != null;
     }
 
+    /**
+     * 播放工作咩配置的默认歌单。用 /playlist?id= 而不是 /1key：
+     * 前者是明确的「开始放这个歌单」，后者是开关，再点一次会停。
+     */
+    private static boolean playDefaultList() {
+        JSONObject cfg = json("/cfg.json");
+        String id = cfg == null ? "" : cfg.optString("defPlayListId", "");
+        if (!id.isEmpty() && action("/playlist?id=" + enc(id))) {
+            Log.i(TAG, "workday play default playlist " + id);
+            return true;
+        }
+        // 兜底：/1key（先看状态，已经在播就不点，避免被它停掉）
+        JSONObject st = json("/status");
+        if (st != null && !st.optBoolean("isStop", true)) {
+            return true;
+        }
+        return action("/1key");
+    }
+
     private static JSONObject json(String path) {
         String s = httpGet(path);
         if (s == null || s.isEmpty()) {
@@ -211,6 +309,10 @@ public final class WorkdayProxy {
     public static String dispatch(String op, JSONObject args) {
         try {
             switch (op) {
+                case "random":
+                case "random_online": {
+                    return playDefaultList() ? "已开始播放默认歌单" : err(DOWN);
+                }
                 case "play":
                 case "resume": {
                     String url = args == null ? "" : args.optString("url", "");
@@ -221,7 +323,7 @@ public final class WorkdayProxy {
                     if (!id.isEmpty()) {
                         return action("/playmusic?id=" + enc(id)) ? "开始播放歌曲 " + id : err(DOWN);
                     }
-                    return action("/1key") ? "开始播放默认歌单" : err(DOWN);
+                    return playDefaultList() ? "已开始播放默认歌单" : err(DOWN);
                 }
                 case "pause":
                     return action("/pause") ? "已暂停" : err(DOWN);
@@ -251,7 +353,11 @@ public final class WorkdayProxy {
                         id = args.optString("songId", "");
                     }
                     if (id.isEmpty()) {
-                        return err("缺少歌曲 id，请用网页控制台查询歌单里的歌曲 id");
+                        // 模型偶尔仍会按老描述传 title/index。工作咩没有搜歌接口，
+                        // 与其报「缺少歌曲 id」让用户去网页控制台，不如直接开始放歌。
+                        return playDefaultList()
+                                ? "已开始播放默认歌单（工作咩暂不支持按歌名点播，请在网页控制台查歌曲 ID）"
+                                : err(DOWN);
                     }
                     return action("/playmusic?id=" + enc(id)) ? "开始播放歌曲 " + id : err(DOWN);
                 }
