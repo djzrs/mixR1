@@ -56,12 +56,8 @@ jobs:
           Copy-Item $ajar.FullName "$tools/android.jar" -Force
           Write-Host "android.jar OK"
 
-          Write-Host "下载 r8.jar (build-tools r33)..."
-          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/build-tools_r33-windows.zip" -OutFile bt.zip
-          Expand-Archive bt.zip -DestinationPath bt -Force
-          $r8 = Get-ChildItem bt -Recurse -Filter r8.jar | Select-Object -First 1
-          if (-not $r8) { throw "r8.jar not found in build-tools zip" }
-          Copy-Item $r8.FullName "$tools/r8.jar" -Force
+          Write-Host "下载 r8.jar (Google Maven)..."
+          Invoke-WebRequest -Uri "https://dl.google.com/dl/android/maven2/com/android/tools/r8/3.3.28/r8-3.3.28.jar" -OutFile "$tools/r8.jar"
 
           $jars = @(
             @("smali-2.5.2.jar",        "org/smali/smali/2.5.2/smali-2.5.2.jar"),
