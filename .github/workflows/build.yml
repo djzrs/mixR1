@@ -1,0 +1,122 @@
+name: Build R1 APK (verify / mixed)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'verify=原版构建（验证工具链）；mixed=工作咩混合版'
+        required: true
+        default: 'verify'
+        type: choice
+        options:
+          - verify
+          - mixed
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout 本仓库（补丁与 workflow）
+        uses: actions/checkout@v4
+        with:
+          path: patches-repo
+
+      - name: Checkout 上游 R1 项目
+        uses: actions/checkout@v4
+        with:
+          repository: shj4588/Phicomm_R1_XiaoZhi_Client
+          ref: main
+          path: src
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 下载构建工具链
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = "src/04-build-scripts/tools"
+          New-Item -ItemType Directory -Force -Path $tools | Out-Null
+          New-Item -ItemType Directory -Force -Path "$tools/smali" | Out-Null
+
+          Write-Host "下载 android.jar (platform 33)..."
+          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/platform-33_r03.zip" -OutFile platform.zip
+          Expand-Archive platform.zip -DestinationPath platform -Force
+          $ajar = Get-ChildItem platform -Recurse -Filter android.jar | Select-Object -First 1
+          if (-not $ajar) { throw "android.jar not found in platform zip" }
+          Copy-Item $ajar.FullName "$tools/android.jar" -Force
+          Write-Host "android.jar OK"
+
+          Write-Host "下载 r8.jar..."
+          Invoke-WebRequest -Uri "https://repo1.maven.org/maven2/com/android/tools/r8/3.3.28/r8-3.3.28.jar" -OutFile "$tools/r8.jar"
+
+          $jars = @(
+            @("smali-2.5.2.jar",        "com/android/tools/smali/smali/2.5.2/smali-2.5.2.jar"),
+            @("baksmali-2.5.2.jar",     "com/android/tools/smali/baksmali/2.5.2/baksmali-2.5.2.jar"),
+            @("dexlib2-2.5.2.jar",      "com/android/tools/smali/dexlib2/2.5.2/dexlib2-2.5.2.jar"),
+            @("util-2.5.2.jar",         "com/android/tools/smali/util/2.5.2/util-2.5.2.jar"),
+            @("guava-25.1-android.jar", "com/google/guava/guava/25.1-android/guava-25.1-android.jar"),
+            @("jcommander-1.72.jar",    "com/beust/jcommander/1.72/jcommander-1.72.jar"),
+            @("commons-cli-1.4.jar",    "commons-cli/commons-cli/1.4/commons-cli-1.4.jar"),
+            @("antlr-runtime-3.5.2.jar","org/antlr/antlr-runtime/3.5.2/antlr-runtime-3.5.2.jar")
+          )
+          foreach ($j in $jars) {
+            Write-Host ("下载 " + $j[0])
+            Invoke-WebRequest -Uri ("https://repo1.maven.org/maven2/" + $j[1]) -OutFile "$tools/smali/$($j[0])"
+          }
+          Get-ChildItem $tools -Recurse -File | Select-Object FullName, Length
+
+      - name: 环境自检
+        shell: bash
+        run: |
+          cd src/04-build-scripts
+          bash build_check.sh
+
+      - name: 应用工作咩补丁（仅 mixed）
+        if: ${{ inputs.mode == 'mixed' }}
+        shell: bash
+        run: |
+          python patches-repo/patches/apply_patch.py \
+            src/04-build-scripts/device \
+            patches-repo/patches/WorkdayProxy.java
+
+      - name: 构建
+        shell: bash
+        run: |
+          cd src/04-build-scripts/device
+          bash build_rel_V207.sh
+
+      - name: 收集产物
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          cp src/04-build-scripts/device/*.apk artifacts/ 2>/dev/null || true
+          cp src/04-build-scripts/device/*.log artifacts/ 2>/dev/null || true
+          cp src/04-build-scripts/device/*_log.txt artifacts/ 2>/dev/null || true
+          ls -lh artifacts/
+
+      - name: 上传 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: r1-apk-${{ inputs.mode }}
+          path: artifacts/*
+          if-no-files-found: warn
+
+      - name: 上传构建日志（失败时）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r1-build-logs-${{ inputs.mode }}
+          path: |
+            src/04-build-scripts/device/*.log
+            src/04-build-scripts/device/*_log.txt
+          if-no-files-found: ignore
