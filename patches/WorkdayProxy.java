@@ -138,9 +138,9 @@ public final class WorkdayProxy {
         } else {
             return;
         }
-        t.put("description", desc);
         // 参数名也对齐：模型看到 schema 要 title / index 就还会继续传错的字段
         try {
+            t.put("description", desc);
             JSONObject schema = t.optJSONObject("inputSchema");
             if (schema != null) {
                 JSONObject props = schema.optJSONObject("properties");
